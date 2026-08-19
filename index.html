@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>랜덤 CP 룰렛</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: "Noto Sans KR", system-ui, sans-serif;
+    background: #15151c;
+    color: #f4f4f7;
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px;
+  }
+  .wrap { width: min(900px, 100%); }
+  h1 { text-align:center; margin: 0 0 8px; font-size: 34px; }
+  .sub { text-align:center; color:#aaa; margin-bottom:28px; }
+  .panel {
+    background:#202029;
+    border:1px solid #343440;
+    border-radius:20px;
+    padding:22px;
+    margin-bottom:18px;
+    box-shadow:0 10px 30px #0003;
+  }
+  textarea {
+    width:100%;
+    min-height:150px;
+    resize:vertical;
+    background:#111118;
+    color:#fff;
+    border:1px solid #3c3c49;
+    border-radius:14px;
+    padding:15px;
+    font-size:16px;
+    line-height:1.7;
+    outline:none;
+  }
+  textarea:focus { border-color:#8f7cff; }
+  .hint { color:#999; font-size:13px; margin-top:8px; }
+  .buttons { display:flex; gap:10px; margin-top:15px; flex-wrap:wrap; }
+  button {
+    border:0;
+    border-radius:12px;
+    padding:13px 18px;
+    font-size:15px;
+    font-weight:700;
+    cursor:pointer;
+    color:#fff;
+    background:#383846;
+  }
+  button:hover { filter:brightness(1.12); }
+  #spin {
+    flex:1;
+    min-width:210px;
+    background:#7563ff;
+    font-size:18px;
+    padding:16px;
+  }
+  #spin:disabled { opacity:.55; cursor:not-allowed; }
+  .options {
+    display:flex;
+    gap:10px;
+    align-items:center;
+    flex-wrap:wrap;
+    margin-top:15px;
+    color:#ccc;
+  }
+  .options label { display:flex; align-items:center; gap:7px; }
+  input[type=checkbox] { accent-color:#7563ff; }
+  .result-title { font-size:14px; color:#aaa; margin-bottom:12px; }
+  #results {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+    gap:12px;
+  }
+  .cp {
+    background:#111118;
+    border:1px solid #3a3947;
+    border-radius:16px;
+    padding:20px;
+    text-align:center;
+    font-size:21px;
+    font-weight:800;
+    min-height:74px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    animation: pop .35s ease;
+  }
+  .vs { color:#8f7cff; margin:0 7px; }
+  .empty {
+    color:#777;
+    text-align:center;
+    padding:25px 0;
+    grid-column:1/-1;
+  }
+  #history {
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    max-height:350px;
+    overflow:auto;
+  }
+  .history-row {
+    background:#111118;
+    border-radius:10px;
+    padding:10px 13px;
+    color:#ddd;
+  }
+  .history-num { color:#8f7cff; font-weight:700; margin-right:8px; }
+  .small { font-size:13px; color:#888; }
+  @keyframes pop {
+    from { opacity:0; transform:scale(.9); }
+    to { opacity:1; transform:scale(1); }
+  }
+  @media(max-width:600px) {
+    h1 { font-size:28px; }
+    .panel { padding:16px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎲 랜덤 CP 룰렛</h1>
+  <div class="sub">후보들을 랜덤으로 섞어서 2명씩 CP를 만들어줍니다.</div>
+
+  <div class="panel">
+    <textarea id="names" placeholder="후보를 한 줄에 한 명씩 입력하세요.
+
+예시:
+딩
+오로마
+효자
+엄다경
+나
+냥과
+안혜수
+왓"></textarea>
+    <div class="hint">쉼표(,)로 구분해서 입력해도 됩니다.</div>
+
+    <div class="options">
+      <label><input type="checkbox" id="noRepeat" checked> 이미 나온 CP는 다시 뽑지 않기</label>
+      <label><input type="checkbox" id="shuffleAnimation" checked> 룰렛처럼 섞이는 연출</label>
+    </div>
+
+    <div class="buttons">
+      <button id="spin">🎲 랜덤 매칭!</button>
+      <button id="clearHistory">기록 초기화</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="result-title">이번 결과</div>
+    <div id="results"><div class="empty">후보를 입력하고 버튼을 눌러주세요.</div></div>
+  </div>
+
+  <div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <b>📜 나온 CP 기록</b>
+      <span class="small" id="count">0개</span>
+    </div>
+    <div id="history"><div class="empty">아직 기록이 없습니다.</div></div>
+  </div>
+</div>
+
+<script>
+const namesEl = document.getElementById('names');
+const spinBtn = document.getElementById('spin');
+const resultsEl = document.getElementById('results');
+const historyEl = document.getElementById('history');
+const countEl = document.getElementById('count');
+const noRepeatEl = document.getElementById('noRepeat');
+const animEl = document.getElementById('shuffleAnimation');
+
+let history = [];
+
+function getNames() {
+  return namesEl.value
+    .split(/[\n,]+/)
+    .map(x => x.trim())
+    .filter(Boolean)
+    .filter((x, i, arr) => arr.indexOf(x) === i);
+}
+
+function pairKey(a, b) {
+  return [a, b].sort((x,y) => x.localeCompare(y, 'ko')).join('|||');
+}
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i=a.length-1; i>0; i--) {
+    const j = Math.floor(Math.random() * (i+1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function allPossiblePairs(names) {
+  const pairs = [];
+  for (let i=0; i<names.length; i++)
+    for (let j=i+1; j<names.length; j++)
+      pairs.push(pairKey(names[i], names[j]));
+  return pairs;
+}
+
+function renderPairs(pairs) {
+  resultsEl.innerHTML = '';
+  if (!pairs.length) {
+    resultsEl.innerHTML = '<div class="empty">짝을 만들 수 없습니다.</div>';
+    return;
+  }
+  pairs.forEach(([a,b]) => {
+    const div = document.createElement('div');
+    div.className = 'cp';
+    div.innerHTML = `${escapeHtml(a)} <span class="vs">×</span> ${escapeHtml(b)}`;
+    resultsEl.appendChild(div);
+  });
+}
+
+function escapeHtml(str) {
+  return str.replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;'
+  }[c]));
+}
+
+function makeRound(names) {
+  const used = new Set(history);
+  let shuffled = shuffle(names);
+  let pairs = [];
+
+  // 홀수면 마지막 한 명은 이번 라운드에서 제외
+  while (shuffled.length >= 2) {
+    const a = shuffled.pop();
+    const b = shuffled.pop();
+    const key = pairKey(a,b);
+
+    if (!noRepeatEl.checked || !used.has(key)) {
+      pairs.push([a,b]);
+      used.add(key);
+    } else {
+      // 같은 CP가 걸리면 다른 조합을 찾기 위해 재셔플
+      const remaining = shuffled;
+      let found = false;
+      for (let i=0; i<remaining.length && !found; i++) {
+        for (let j=i+1; j<remaining.length && !found; j++) {
+          const k = pairKey(a, remaining[i]);
+          if (!used.has(k)) {
+            pairs.push([a, remaining[i]]);
+            remaining.splice(i,1);
+            found = true;
+          } else {
+            const k2 = pairKey(b, remaining[j]);
+            if (!used.has(k2)) {
+              pairs.push([b, remaining[j]]);
+              remaining.splice(j,1);
+              found = true;
+            }
+          }
+        }
+      }
+      if (!found) {
+        // 남은 조합을 억지로 버리지 않고 현재 조합 사용
+        pairs.push([a,b]);
+      }
+    }
+  }
+  return pairs;
+}
+
+function flattenKeys(pairs) {
+  return pairs.map(([a,b]) => pairKey(a,b));
+}
+
+function updateHistory(pairs) {
+  const keys = flattenKeys(pairs);
+  history.push(...keys);
+  countEl.textContent = history.length + '개';
+
+  historyEl.innerHTML = '';
+  if (!history.length) {
+    historyEl.innerHTML = '<div class="empty">아직 기록이 없습니다.</div>';
+    return;
+  }
+
+  [...history].reverse().forEach((key, idx) => {
+    const [a,b] = key.split('|||');
+    const row = document.createElement('div');
+    row.className = 'history-row';
+    row.innerHTML = `<span class="history-num">#${history.length-idx}</span>${escapeHtml(a)} × ${escapeHtml(b)}`;
+    historyEl.appendChild(row);
+  });
+}
+
+function animate(names) {
+  return new Promise(resolve => {
+    if (!animEl.checked) return resolve();
+
+    let ticks = 0;
+    const timer = setInterval(() => {
+      const temp = shuffle(names);
+      resultsEl.innerHTML = '';
+      for (let i=0; i+1<temp.length; i+=2) {
+        const div = document.createElement('div');
+        div.className = 'cp';
+        div.textContent = `${temp[i]} × ${temp[i+1]}`;
+        resultsEl.appendChild(div);
+      }
+      ticks++;
+      if (ticks >= 9) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 100);
+  });
+}
+
+spinBtn.addEventListener('click', async () => {
+  const names = getNames();
+
+  if (names.length < 2) {
+    alert('후보를 2명 이상 입력해주세요!');
+    return;
+  }
+
+  if (names.length % 2 === 1) {
+    // 홀수는 한 명이 남는다는 안내
+    const ok = confirm(`후보가 ${names.length}명이라 한 명이 남습니다.\n${names[names.length-1]} 같은 특정 인물이 아니라 랜덤으로 한 명이 제외됩니다.\n계속할까요?`);
+    if (!ok) return;
+  }
+
+  if (noRepeatEl.checked) {
+    const possible = allPossiblePairs(names);
+    const remaining = possible.filter(k => !history.includes(k));
+    if (remaining.length === 0) {
+      alert('가능한 모든 CP가 한 번씩 나왔습니다!\\n기록 초기화를 눌러 다시 시작하세요.');
+      return;
+    }
+  }
+
+  spinBtn.disabled = true;
+  await animate(names);
+
+  const pairs = makeRound(names);
+  renderPairs(pairs);
+  updateHistory(pairs);
+  spinBtn.disabled = false;
+});
+
+clearHistory.addEventListener('click', () => {
+  if (history.length && !confirm('CP 기록을 전부 초기화할까요?')) return;
+  history = [];
+  updateHistory([]);
+});
+
+updateHistory([]);
+</script>
+</body>
+</html>
